@@ -1,0 +1,54 @@
+name: Update
+
+on:
+  watch:
+    types: [started]
+  schedule:
+    - cron: '0 */24 * * *'
+  workflow_dispatch:
+
+env:
+  TZ: Asia/Bangkok
+
+jobs:
+  Update:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v3
+
+    - name: GetTime
+      id: date
+      run: echo "::set-output name=date::$(date +'%Y-%m-%d %H:%M:%S +7')"
+
+    - name: Download playlists
+      run: |
+        download() {
+          curl -fsSL --connect-timeout 10 --max-time 45 --retry 2 "$2" -o "$RUNNER_TEMP/$1"
+        }
+        download vmttv.m3u https://raw.githubusercontent.com/vuminhthanh12/vuminhthanh12/refs/heads/main/vmttv
+        download khanh71.m3u https://raw.githubusercontent.com/khanh71/All-In-One-IPTV/main/http-iptv.m3u
+        download vn.m3u https://iptv-org.github.io/iptv/countries/vn.m3u
+
+    - name: Build IPTV_ALL.m3u and vtv.m3u8
+      run: |
+        python3 .github/scripts/merge_iptv.py "$RUNNER_TEMP"
+        test -s vtv.m3u8
+
+        # readme.md
+        echo "Auto Update IPTV in ${{ steps.date.outputs.date }} | Shorten link: "> README.md
+
+    - name: Clean
+      if: github.ref == 'refs/heads/master'
+      run: |
+        git config --local user.email "github-actions[bot]@users.noreply.github.com"
+        git config --local user.name "github-actions[bot]"
+        git checkout --orphan latest_branch
+        git add -A
+        git commit -am "${{ steps.date.outputs.date }}"
+        git branch -D master
+        git branch -m master
+
+    - name: Push
+      if: github.ref == 'refs/heads/master'
+      run: git push -f origin master
