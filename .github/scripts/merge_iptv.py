@@ -1,4 +1,4 @@
-"""Build IPTV_ALL.m3u from the three downloaded playlists."""
+"""Build IPTV_ALL.m3u and a standalone vtv.m3u8 from the downloaded playlists."""
 
 import re
 import sys
@@ -96,7 +96,7 @@ def merge(directory, output):
     header, main = read_playlist(directory / "vmttv.m3u")
     if not main:
         raise ValueError("No playable entries in vmttv.m3u")
-    _, source = read_playlist(directory / "khanh71.m3u")
+    vtv_header, source = read_playlist(directory / "khanh71.m3u")
     _, vn = read_playlist(directory / "vn.m3u")
     vtv = select_vtv(source)
     favorites = select_favorites(vn)
@@ -112,8 +112,10 @@ def merge(directory, output):
         remaining.append(ch)
     # Preserve the original VTV-only extras (e.g. Vietnam Today) ahead of other groups.
     remaining.sort(key=lambda ch: ch.group != "VTV")
-    featured = "".join(ch.render("Kênh VTV") for ch in vtv)
-    featured += "".join(ch.render("Kênh Hay") for ch in favorites)
+    vtv_body = "".join(ch.render("Kênh VTV") for ch in vtv)
+    output.with_name("vtv.m3u8").write_text(vtv_header + "\n" + vtv_body, encoding="utf-8")
+
+    featured = vtv_body + "".join(ch.render("Kênh Hay") for ch in favorites)
     (directory / "vtv.m3u").write_text(featured, encoding="utf-8")
     output.write_text(
         header + "\n" + featured + "".join(ch.render() for ch in remaining),
