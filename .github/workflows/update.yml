@@ -21,88 +21,24 @@ jobs:
       id: date
       run: echo "::set-output name=date::$(date +'%Y-%m-%d %H:%M:%S +7')"
 
-    - name: Update
+    - name: Download playlists
       run: |
-        # CLONE DATA
-        rm -f IPTV_ALL.m3u && wget https://raw.githubusercontent.com/vuminhthanh12/vuminhthanh12/refs/heads/main/vmttv -O IPTV_ALL.m3u
-        # REFACTOR DATA
-        sed -i '/group-title="🇷🇺 Nga và khối SNG"/{N;/http/d;}' IPTV_ALL.m3u
-        sed -i '/group-title="🇺🇦 UKRAINA"/{N;/http/d;}' IPTV_ALL.m3u
-        sed -i '/group-title="Trung Quốc"/{N;/http/d;}' IPTV_ALL.m3u
-        sed -i '/group-title="Hong Kong và Macao"/{N;/http/d;}' IPTV_ALL.m3u
-        sed -i '/group-title="Đài Loan"/{N;/http/d;}' IPTV_ALL.m3u
-        sed -i '/group-title="🇯🇵 Nhật Bản"/{N;/http/d;}' IPTV_ALL.m3u
-        sed -i '/group-title="🇰🇵 Triều Tiên"/{N;/http/d;}' IPTV_ALL.m3u
-        sed -i '/group-title="Radio"/{N;/http/d;}' IPTV_ALL.m3u
-        sed -i '/group-title="🇻🇳 Vietnam Radio"/{N;/http/d;}' IPTV_ALL.m3u
-        sed -i '/group-title="🇬🇧 UK Radio"/{N;/http/d;}' IPTV_ALL.m3u
-        sed -i '/group-title="🇨🇳| Trung Quốc"/{N;/http/d;}' IPTV_ALL.m3u
-        sed -i '/group-title="🇹🇭| Thái Lan"/{N;/http/d;}' IPTV_ALL.m3u
-        sed -i '/group-title="🇰🇭| Campuchia"/{N;/http/d;}' IPTV_ALL.m3u
-        sed -i '/group-title="🇰🇷 Hàn Quốc"/{
-        N
-        N
-        N
-        /.*http.*/d
-        }' IPTV_ALL.m3u
-        sed -i '/radio="true"/{N;d;}' IPTV_ALL.m3u
-        sed -i '/group-title="🛒| Mua sắm"/{N;d;}' IPTV_ALL.m3u
-        sed -i '/Đối ngoại/{N;d;}' IPTV_ALL.m3u
+        download() {
+          curl -fsSL --connect-timeout 10 --max-time 45 --retry 2 "$2" -o "$RUNNER_TEMP/$1"
+        }
+        download vmttv.m3u https://raw.githubusercontent.com/vuminhthanh12/vuminhthanh12/refs/heads/main/vmttv
+        download khanh71.m3u https://raw.githubusercontent.com/khanh71/All-In-One-IPTV/main/http-iptv.m3u
+        download vn.m3u https://iptv-org.github.io/iptv/countries/vn.m3u
 
-        # Select iptv-org channels by tvg-id, ignoring the @feed suffix.
-        curl -fsSL --retry 3 https://iptv-org.github.io/iptv/countries/vn.m3u -o "$RUNNER_TEMP/vn.m3u"
-        awk -F '[[:space:]]tvg-id="' '
-          BEGIN {
-            count = split("BoxHits.vn CartoonNetworkAsia.sg CinemaWorld.my CinemaxAsia.sg HBOAsia.sg MusicBox.vn", order, " ")
-            for (i = 1; i <= count; i++) favorites[order[i]] = ""
-          }
-          /^#EXTINF:/ {
-            if (group != "") exit 1
-            split($2, parts, /["@]/)
-            id = parts[1]
-            if (id ~ /^VTV[0-9].*\.vn$/) group = "group-title=\"Kênh VTV\""
-            else if (id in favorites) group = "group-title=\"Kênh Hay\""
-            else next
-            if (!sub(/group-title="[^"]*"/, group))
-              sub(/^#EXTINF:[^,[:space:]]+/, "& " group)
-          }
-          group != "" {
-            entry = entry $0 ORS
-            if (!/^https?:\/\//) next
-            if (id in favorites) favorites[id] = favorites[id] entry
-            else { printf "%s", entry; vtv_streams++ }
-            group = entry = ""
-          }
-          END {
-            if (!vtv_streams || group != "") {
-              print "Missing VTV streams or incomplete channel in vn.m3u" > "/dev/stderr"
-              exit 1
-            }
-            # Append Kênh Hay after all VTV entries, in the requested order.
-            for (i = 1; i <= count; i++) {
-              if (!favorites[order[i]]) print "Missing channel: " order[i] > "/dev/stderr"
-              printf "%s", favorites[order[i]]
-            }
-          }
-        ' "$RUNNER_TEMP/vn.m3u" > "$RUNNER_TEMP/vtv.m3u"
-
-        # Keep the EPG header, then Kênh VTV, Kênh Hay, original VTV and other channels.
-        head -n 1 IPTV_ALL.m3u > IPTV_ALL.tmp
-        cat "$RUNNER_TEMP/vtv.m3u" >> IPTV_ALL.tmp
-        awk 'NR > 1 {
-          if (/^#EXTINF:/) is_vtv = index($0, "group-title=\"VTV\"") > 0
-          if (is_vtv) print
-        }' IPTV_ALL.m3u >> IPTV_ALL.tmp
-        awk 'NR > 1 {
-          if (/^#EXTINF:/) is_vtv = index($0, "group-title=\"VTV\"") > 0
-          if (!is_vtv) print
-        }' IPTV_ALL.m3u >> IPTV_ALL.tmp
-        mv IPTV_ALL.tmp IPTV_ALL.m3u
+    - name: Merge playlists
+      run: |
+        python3 .github/scripts/merge_iptv.py "$RUNNER_TEMP"
 
         # readme.md
         echo "Auto Update IPTV in ${{ steps.date.outputs.date }} | Shorten link: "> README.md
 
     - name: Clean
+      if: github.ref == 'refs/heads/master'
       run: |
         git config --local user.email "github-actions[bot]@users.noreply.github.com"
         git config --local user.name "github-actions[bot]"
@@ -113,4 +49,5 @@ jobs:
         git branch -m master
 
     - name: Push
+      if: github.ref == 'refs/heads/master'
       run: git push -f origin master
